@@ -100,7 +100,12 @@ class ApplianceClient:
         _token_manager (TokenManager)
     """
 
-    def __init__(self, token_manager: TokenManager, external_user_agent: Optional[str] = None):
+    def __init__(
+        self,
+        token_manager: TokenManager,
+        external_user_agent: Optional[str] = None,
+        session: Optional[aiohttp.ClientSession] = None,
+    ):
         """
         Initialize the ApplianceClient.
 
@@ -110,8 +115,12 @@ class ApplianceClient:
                 to the SDK's default User-Agent header when making the request. This allows
                 external applications to identify themselves in API calls. If not provided,
                 only the SDK's default user agent is used.
+            session (aiohttp.ClientSession, optional): An aiohttp session to send requests and
+                open the event stream on, such as one shared by the application. The client
+                never closes it. If not provided, a new session is opened for each request.
         """
         self._token_manager = token_manager
+        self._session = session
         self._sse_listeners: dict[str, list[Callable[[dict[str, Any]], None]]] = {}
         self._external_user_agent = external_user_agent
 
@@ -430,7 +439,8 @@ class ApplianceClient:
                 current_backoff = min(current_backoff * backoff_factor, max_backoff)
                 continue
 
-            websession = aiohttp.ClientSession()  # create a new session each retry
+            # Without a given session, create a new session each retry
+            websession = self._session or aiohttp.ClientSession()
             data_received = False
             stream_error: Optional[BaseException] = None
             try:
@@ -516,11 +526,12 @@ class ApplianceClient:
                 stream_error = ex
                 _LOGGER.error("Unexpected SSE error: %s", ex)
             finally:
-                _LOGGER.info("Close websession")
-                try:
-                    await websession.close()
-                except Exception:
-                    pass
+                if websession is not self._session:
+                    _LOGGER.info("Close websession")
+                    try:
+                        await websession.close()
+                    except Exception:
+                        pass
                 if do_on_livestream_closing_list:
                     _LOGGER.info("Calling do_on_livestream_closing callbacks.")
                     for callback in do_on_livestream_closing_list:
@@ -571,7 +582,7 @@ class ApplianceClient:
         }
 
         return await request(
-            method=method, url=url, headers=headers, json_body=json_body
+            method=method, url=url, headers=headers, json_body=json_body, session=self._session
         )
 
 def apply_sse_update(state: ApplianceState, event: dict[str, Any]) -> ApplianceState:

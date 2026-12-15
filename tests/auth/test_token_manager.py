@@ -1,5 +1,7 @@
 import time
+from unittest.mock import patch
 
+import aiohttp
 import jwt
 import pytest
 from aioresponses import aioresponses
@@ -102,6 +104,35 @@ class TestTokenManager():
             assert response == True
             assert token_manager._auth_data.access_token == "new_access_token"
             assert token_manager._auth_data.refresh_token == "new_refresh_token"
+
+    @pytest.mark.asyncio
+    async def test_refresh_token_with_given_session(self):
+        async with aiohttp.ClientSession() as session:
+            token_manager = TokenManager(
+                access_token=EXPIRED_ACCESS_TOKEN,
+                refresh_token="mock_refresh_token",
+                api_key="mock_api_key",
+                session=session,
+            )
+
+            with aioresponses() as mocked:
+                refresh_url = "https://api.developer.electrolux.one/api/v1/token/refresh"
+                mocked.post(
+                    refresh_url,
+                    payload={
+                        "accessToken": "new_access_token",
+                        "refreshToken": "new_refresh_token",
+                    },
+                )
+
+                with patch("aiohttp.ClientSession") as new_session:
+                    response = await token_manager.refresh_token()
+
+            # Assertions: the refresh went out on the given session, which is left open
+            assert response == True
+            assert token_manager._auth_data.access_token == "new_access_token"
+            new_session.assert_not_called()
+            assert not session.closed
 
     @pytest.mark.asyncio
     async def test_refresh_token_refresh_token_fails(self):
