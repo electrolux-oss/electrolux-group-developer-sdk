@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import logging
 import random
 from typing import Optional, Dict, Any
@@ -18,11 +19,19 @@ rate_limiter = RateLimiter(max_calls=10, period=1.0)  # 10 calls per second
 concurrency_semaphore = asyncio.Semaphore(5)  # 5 concurrent calls
 
 
+def _session_context(session: Optional[aiohttp.ClientSession]):
+    """Use the given session without closing it, or a new session that is closed on exit."""
+    if session is None:
+        return aiohttp.ClientSession()
+    return contextlib.nullcontext(session)
+
+
 async def request(
         method: str,
         url: str,
         headers: Optional[Dict[str, str]] = None,
-        json_body: Optional[Dict[str, Any]] = None
+        json_body: Optional[Dict[str, Any]] = None,
+        session: Optional[aiohttp.ClientSession] = None,
 ) -> Any:
     """
     Make an HTTP request with retry, rate limiting, and concurrency control.
@@ -32,6 +41,8 @@ async def request(
         url: Full URL to call
         headers: Optional HTTP headers
         json_body: Optional JSON body for POST/PUT
+        session: Optional aiohttp session to send the request on, which is never closed.
+            If not provided, a new session is opened for the request and closed after it.
     """
     allow_retry_statuses = RETRY_STATUS_CODES
 
@@ -40,8 +51,8 @@ async def request(
 
         try:
             async with concurrency_semaphore:
-                async with aiohttp.ClientSession() as session:
-                    async with session.request(
+                async with _session_context(session) as active_session:
+                    async with active_session.request(
                             method=method,
                             url=url,
                             headers=headers,

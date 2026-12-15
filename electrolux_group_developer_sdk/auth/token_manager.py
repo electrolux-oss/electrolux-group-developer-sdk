@@ -2,6 +2,7 @@ import logging
 import time
 from typing import Callable, Optional
 
+import aiohttp
 import jwt
 
 from .invalid_credentials_exception import InvalidCredentialsException
@@ -28,12 +29,24 @@ def get_user_id_from_token(token: str) -> str:
 
 
 class TokenManager:
-    def __init__(self, access_token: str, refresh_token: str, api_key: str, on_token_update: Optional[Callable[[str, str, str], None]] = None):
-        """Initialize the token manager."""
+    def __init__(
+        self,
+        access_token: str,
+        refresh_token: str,
+        api_key: str,
+        on_token_update: Optional[Callable[[str, str, str], None]] = None,
+        session: Optional[aiohttp.ClientSession] = None,
+    ):
+        """Initialize the token manager.
+
+        ``session`` is an optional aiohttp session to refresh and revoke tokens on, which the
+        token manager never closes. If not provided, a new session is opened for each request.
+        """
         if access_token is None:
             _LOGGER.error("Access Token is missing")
             raise InvalidCredentialsException()
         self._on_token_update = on_token_update
+        self._session = session
         self._auth_data = AuthData(access_token, refresh_token, api_key)
         self.update(access_token, refresh_token, api_key)
 
@@ -87,7 +100,7 @@ class TokenManager:
         payload = {REFRESH_TOKEN: auth_data.refresh_token}
 
         try:
-            data = await request(method=POST, url=TOKEN_REFRESH_URL, json_body=payload)
+            data = await request(method=POST, url=TOKEN_REFRESH_URL, json_body=payload, session=self._session)
 
             self.update(
                 access_token=data["accessToken"],
@@ -108,7 +121,7 @@ class TokenManager:
         payload = {REFRESH_TOKEN: auth_data.refresh_token}
 
         try:
-            await request(method=POST, url=TOKEN_REVOKE_URL, json_body=payload)
+            await request(method=POST, url=TOKEN_REVOKE_URL, json_body=payload, session=self._session)
 
             self._auth_data = None
 

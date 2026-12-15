@@ -225,6 +225,35 @@ class TestApplianceClient():
                 check_header_user_agent(mocked)
 
     @pytest.mark.asyncio
+    async def test_get_appliances_with_given_session(self):
+        json_path = Path(__file__).parent / "data" / "test_appliances.json"
+        with open(json_path) as f:
+            payload = json.load(f)
+
+        mock_token_manager = MagicMock()
+        mock_token_manager.get_auth_data = AsyncMock(return_value=AuthData(
+            access_token="mock_access_token",
+            refresh_token="mock_refresh_token",
+            api_key="mock_api_key"
+        ))
+
+        async with aiohttp.ClientSession() as session:
+            appliance_client = ApplianceClient(mock_token_manager, EXTERNAL_USER_AGENT, session=session)
+
+            with aioresponses() as mocked:
+                url = "https://api.developer.electrolux.one/api/v1/appliances"
+                mocked.get(url, payload=payload)
+
+                with patch("aiohttp.ClientSession") as new_session:
+                    response = await appliance_client.get_appliances()
+
+                # Assertions: the request went out on the given session, which is left open
+                assert response == [Appliance(**item) for item in payload]
+                new_session.assert_not_called()
+                assert not session.closed
+                check_header_user_agent(mocked)
+
+    @pytest.mark.asyncio
     @pytest.mark.parametrize("status, expected_calls", [
         (401, 1),
         (504, 3),
@@ -922,3 +951,39 @@ async def test_start_event_stream_closing_callbacks_cancellation_propagates():
             await client.start_event_stream(
                 do_on_livestream_closing_list=[cancelling_callback]
             )
+
+
+@pytest.mark.asyncio
+async def test_start_event_stream_with_given_session():
+    """Verify that start_event_stream reconnects on a given session and never closes it."""
+    mock_token_manager = MagicMock()
+    mock_token_manager.get_auth_data = AsyncMock(
+        return_value=AuthData(
+            access_token="mock_token", refresh_token="mock_refresh", api_key="mock_key"
+        )
+    )
+    given_session = MagicMock()
+    given_session.get.side_effect = ConnectionError("Mock connection failed")
+    given_session.close = AsyncMock()
+    client = ApplianceClient(mock_token_manager, session=given_session)
+    client.get_livestream_config = AsyncMock(
+        return_value=LivestreamConfig(
+            url="https://api.developer.electrolux.one/livestream", appliances=[]
+        )
+    )
+
+    sleep_calls = []
+
+    async def fake_sleep(duration):
+        sleep_calls.append(duration)
+        if len(sleep_calls) >= 2:
+            raise asyncio.CancelledError()
+
+    with patch("aiohttp.ClientSession") as new_session:
+        with patch.object(asyncio, "sleep", side_effect=fake_sleep):
+            with pytest.raises(asyncio.CancelledError):
+                await client.start_event_stream()
+
+    new_session.assert_not_called()
+    assert given_session.get.call_count == 2
+    given_session.close.assert_not_awaited()
