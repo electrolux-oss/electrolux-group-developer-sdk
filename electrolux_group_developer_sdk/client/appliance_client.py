@@ -390,8 +390,8 @@ class ApplianceClient:
         do_on_livestream_closing_list: Optional[
             List[Callable[..., Union[Awaitable[None], None]]]
         ] = None,
-        initial_backoff: float = 1.0,
-        max_backoff: float = 120.0,
+        initial_backoff: float = 5.0,
+        max_backoff: float = 300.0,
         backoff_factor: float = 2.0,
     ) -> None:
         """Open SSE connection and stream appliance events indefinitely with progressive backoff.
