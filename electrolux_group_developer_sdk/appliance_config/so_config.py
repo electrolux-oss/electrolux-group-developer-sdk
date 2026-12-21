@@ -202,8 +202,26 @@ class SoConfig(ApplianceConfig):
 
     # Cavities properties
     def get_current_cavity_program(self, cavity, reported_appliance_state: dict[str, Any]) -> str:
-        """Get the current cavity program from the reported state."""
-        return self._get_nested_state(cavity, self.get_property(PROGRAM), reported_appliance_state)
+        """Get the current cavity program from the reported state.
+
+        Some appliances report the current program without the underscores used in
+        their capabilities, e.g. GUIDED_SOUSVIDE for GUIDED_SOUS_VIDE. The program is
+        returned as it is spelled in the capabilities, so it can be used to look them up.
+        """
+        program = self._get_nested_state(cavity, self.get_property(PROGRAM), reported_appliance_state)
+        if not isinstance(program, str):
+            return program
+
+        cavity_capabilities = self.capabilities.get(cavity, {})
+        programs = cavity_capabilities.get(self.get_property(PROGRAM), {}).get(VALUES, {})
+        if program in programs:
+            return program
+
+        compact_program = program.replace("_", "")
+        for capability_program in programs:
+            if capability_program.replace("_", "") == compact_program:
+                return capability_program
+        return program
 
     def get_current_cavity_target_temperature_c(self, cavity, reported_appliance_state: dict[str, Any]) -> float:
         """Get the current cavity target temperature C from the reported state."""
