@@ -228,6 +228,26 @@ def test_get_current_cavity_program(so_appliance, cavity, expected_result):
 
 
 @pytest.mark.parametrize(
+    "reported_program, expected_result",
+    [
+        ("SOUS_VIDE", "SOUS_VIDE"),
+        ("SOUSVIDE", "SOUS_VIDE"),
+        ("MULTIRACKCOOKING", "MULTI_RACK_COOKING"),
+        ("UNKNOWN_PROGRAM", "UNKNOWN_PROGRAM"),
+    ]
+)
+def test_get_current_cavity_program_capability_spelling(so_appliance, reported_program, expected_result):
+    so_appliance.state.properties["reported"]["upperOven"]["program"] = reported_program
+    assert so_appliance.get_current_cavity_program("upperOven") == expected_result
+
+
+def test_get_cavity_supported_temp_of_program_without_underscores(so_appliance):
+    so_appliance.state.properties["reported"]["upperOven"]["program"] = "KEEPWARM"
+    assert so_appliance.get_cavity_supported_min_temp("upperOven") == 140.0
+    assert so_appliance.get_cavity_supported_max_temp("upperOven") == 200.0
+
+
+@pytest.mark.parametrize(
     "cavity, expected_result",
     [
         ("bottomOven", "RUNNING"),
